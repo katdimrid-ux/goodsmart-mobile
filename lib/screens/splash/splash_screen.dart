@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -14,6 +16,8 @@ class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
+  Timer? _cartSwitchTimer;
+  Timer? _navigationTimer;
   bool _showCart = false;
 
   @override
@@ -34,39 +38,40 @@ class _SplashScreenState extends State<SplashScreen>
     _runIntroSequence();
   }
 
-  Future<void> _runIntroSequence() async {
-    // 1. Affiche le logo Goods Mart pendant 1.2s
-    await Future.delayed(const Duration(milliseconds: 1200));
-    if (!mounted) return;
+  void _runIntroSequence() {
+    // 1. Affiche le logo Goods Mart pendant 1.2s, puis passe au panier.
+    _cartSwitchTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (!mounted) return;
+      setState(() => _showCart = true);
 
-    // 2. Transformation fluide vers le panier Island Green
-    setState(() => _showCart = true);
+      // 2. Attente avant la transition slide-up vers l'accueil.
+      _navigationTimer = Timer(const Duration(milliseconds: 1100), () {
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(
+          PageRouteBuilder(
+            transitionDuration: const Duration(milliseconds: 650),
+            pageBuilder: (_, _, _) => widget.nextScreen,
+            transitionsBuilder: (_, animation, _, child) {
+              final slideTween = Tween<Offset>(
+                begin: const Offset(0.0, 1.0),
+                end: Offset.zero,
+              ).chain(CurveTween(curve: Curves.easeInOutCubic));
 
-    // 3. Attente avant la transition slide-up vers l'accueil
-    await Future.delayed(const Duration(milliseconds: 1100));
-    if (!mounted) return;
-
-    Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 650),
-        pageBuilder: (_, _, _) => widget.nextScreen,
-        transitionsBuilder: (_, animation, _, child) {
-          final slideTween = Tween<Offset>(
-            begin: const Offset(0.0, 1.0),
-            end: Offset.zero,
-          ).chain(CurveTween(curve: Curves.easeInOutCubic));
-
-          return SlideTransition(
-            position: animation.drive(slideTween),
-            child: child,
-          );
-        },
-      ),
-    );
+              return SlideTransition(
+                position: animation.drive(slideTween),
+                child: child,
+              );
+            },
+          ),
+        );
+      });
+    });
   }
 
   @override
   void dispose() {
+    _cartSwitchTimer?.cancel();
+    _navigationTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }

@@ -2,72 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/localization/app_translations.dart';
 import '../../core/theme/app_theme.dart';
-import '../../providers/cart_provider.dart';
-
-class AccraPlace {
-  final String title;
-  final String subtitle;
-  final double mapX;
-  final double mapY;
-
-  const AccraPlace({
-    required this.title,
-    required this.subtitle,
-    required this.mapX,
-    required this.mapY,
-  });
-}
-
-const List<AccraPlace> accraPlaces = [
-  AccraPlace(
-    title: 'Jubilee Drive',
-    subtitle: 'Legon Campus, Accra',
-    mapX: 0.48,
-    mapY: 0.36,
-  ),
-  AccraPlace(
-    title: 'International Student Hostel (ISH)',
-    subtitle: 'Legon Campus, Accra',
-    mapX: 0.56,
-    mapY: 0.24,
-  ),
-  AccraPlace(
-    title: 'TF Hostels',
-    subtitle: 'University of Ghana, Legon',
-    mapX: 0.42,
-    mapY: 0.28,
-  ),
-  AccraPlace(
-    title: 'James Topp Nelson Yankah Hall',
-    subtitle: 'Legon Campus, Accra',
-    mapX: 0.36,
-    mapY: 0.44,
-  ),
-  AccraPlace(
-    title: 'Alajo T-Junction',
-    subtitle: 'Alajo St, Accra',
-    mapX: 0.30,
-    mapY: 0.65,
-  ),
-  AccraPlace(
-    title: 'Luciana Boulevard 17',
-    subtitle: 'Madina, Accra',
-    mapX: 0.64,
-    mapY: 0.18,
-  ),
-  AccraPlace(
-    title: 'East Legon A&C Mall',
-    subtitle: 'Jungle Ave, Accra',
-    mapX: 0.76,
-    mapY: 0.42,
-  ),
-  AccraPlace(
-    title: 'Osu Oxford Street',
-    subtitle: 'Osu, Accra',
-    mapX: 0.66,
-    mapY: 0.80,
-  ),
-];
+import '../../models/accra_place.dart';
+import '../../providers/app_state_provider.dart';
+import '../../providers/shopping_habits_provider.dart';
 
 /// Écran 1 : Liste des adresses avec bouton "Modifier" (style Bolt Food)
 class DeliveryAddressScreen extends ConsumerStatefulWidget {
@@ -82,10 +19,24 @@ class _DeliveryAddressScreenState extends ConsumerState<DeliveryAddressScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
 
-  void _openPinGridEditor(AccraPlace initialPlace) {
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _openPinGridEditor({
+    required String initialAddress,
+    required double initialPinX,
+    required double initialPinY,
+  }) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => PinGridAdjustScreen(initialPlace: initialPlace),
+        builder: (_) => PinGridAdjustScreen(
+          initialAddress: initialAddress,
+          initialPinX: initialPinX,
+          initialPinY: initialPinY,
+        ),
       ),
     );
   }
@@ -94,11 +45,6 @@ class _DeliveryAddressScreenState extends ConsumerState<DeliveryAddressScreen> {
   Widget build(BuildContext context) {
     final lang = ref.watch(languageProvider);
     final currentLocation = ref.watch(locationProvider);
-
-    final activePlace = accraPlaces.firstWhere(
-      (p) => currentLocation.contains(p.title),
-      orElse: () => accraPlaces.first,
-    );
 
     final filteredPlaces = accraPlaces.where((p) {
       final q = _query.toLowerCase();
@@ -161,7 +107,7 @@ class _DeliveryAddressScreenState extends ConsumerState<DeliveryAddressScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        currentLocation,
+                        currentLocation.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -185,7 +131,11 @@ class _DeliveryAddressScreenState extends ConsumerState<DeliveryAddressScreen> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  onPressed: () => _openPinGridEditor(activePlace),
+                  onPressed: () => _openPinGridEditor(
+                    initialAddress: currentLocation.label,
+                    initialPinX: currentLocation.pinX,
+                    initialPinY: currentLocation.pinY,
+                  ),
                   child: Text(
                     AppTranslations.t(lang, 'modify_btn'),
                     style: const TextStyle(
@@ -250,7 +200,11 @@ class _DeliveryAddressScreenState extends ConsumerState<DeliveryAddressScreen> {
             ),
             trailing: const Icon(Icons.arrow_forward_ios_rounded,
                 size: 14, color: AppColors.islandGreen),
-            onTap: () => _openPinGridEditor(activePlace),
+            onTap: () => _openPinGridEditor(
+              initialAddress: currentLocation.label,
+              initialPinX: currentLocation.pinX,
+              initialPinY: currentLocation.pinY,
+            ),
           ),
 
           // Liste des quartiers disponibles
@@ -261,7 +215,7 @@ class _DeliveryAddressScreenState extends ConsumerState<DeliveryAddressScreen> {
               separatorBuilder: (_, _) => const SizedBox(height: 4),
               itemBuilder: (context, index) {
                 final place = filteredPlaces[index];
-                final isSelected = currentLocation.contains(place.title);
+                final isSelected = currentLocation.label.contains(place.title);
 
                 return ListTile(
                   contentPadding:
@@ -296,7 +250,11 @@ class _DeliveryAddressScreenState extends ConsumerState<DeliveryAddressScreen> {
                       : null,
                   onTap: () {
                     // Ouvre directement la grille centrée sur le quartier choisi pour ajuster le pin
-                    _openPinGridEditor(place);
+                    _openPinGridEditor(
+                      initialAddress: '${place.title}, ${place.subtitle}',
+                      initialPinX: place.mapX,
+                      initialPinY: place.mapY,
+                    );
                   },
                 );
               },
@@ -310,9 +268,16 @@ class _DeliveryAddressScreenState extends ConsumerState<DeliveryAddressScreen> {
 
 /// Écran 2 : Grille plein écran avec Pin ajustable + saut automatique lors de la saisie
 class PinGridAdjustScreen extends ConsumerStatefulWidget {
-  final AccraPlace initialPlace;
+  final String initialAddress;
+  final double initialPinX;
+  final double initialPinY;
 
-  const PinGridAdjustScreen({super.key, required this.initialPlace});
+  const PinGridAdjustScreen({
+    super.key,
+    required this.initialAddress,
+    required this.initialPinX,
+    required this.initialPinY,
+  });
 
   @override
   ConsumerState<PinGridAdjustScreen> createState() =>
@@ -323,16 +288,13 @@ class _PinGridAdjustScreenState extends ConsumerState<PinGridAdjustScreen> {
   late TextEditingController _addressController;
   late double _pinX;
   late double _pinY;
-  late String _activeTitle;
 
   @override
   void initState() {
     super.initState();
-    _activeTitle =
-        '${widget.initialPlace.title}, ${widget.initialPlace.subtitle}';
-    _addressController = TextEditingController(text: _activeTitle);
-    _pinX = widget.initialPlace.mapX;
-    _pinY = widget.initialPlace.mapY;
+    _addressController = TextEditingController(text: widget.initialAddress);
+    _pinX = widget.initialPinX;
+    _pinY = widget.initialPinY;
   }
 
   @override
@@ -343,10 +305,6 @@ class _PinGridAdjustScreenState extends ConsumerState<PinGridAdjustScreen> {
 
   /// Saute automatiquement sur le quartier correspondant pendant la saisie
   void _onAddressTyped(String value) {
-    setState(() {
-      _activeTitle = value.trim().isEmpty ? 'Accra, Ghana' : value.trim();
-    });
-
     final q = value.toLowerCase().trim();
     if (q.length < 2) return;
 
@@ -407,9 +365,8 @@ class _PinGridAdjustScreenState extends ConsumerState<PinGridAdjustScreen> {
                               setState(() {
                                 _pinX = place.mapX;
                                 _pinY = place.mapY;
-                                _activeTitle =
+                                _addressController.text =
                                     '${place.title}, ${place.subtitle}';
-                                _addressController.text = _activeTitle;
                               });
                             },
                             child: Container(
@@ -464,11 +421,12 @@ class _PinGridAdjustScreenState extends ConsumerState<PinGridAdjustScreen> {
                         right: 16,
                         child: GestureDetector(
                           onTap: () {
+                            final defaultPlace = accraPlaces.first;
                             setState(() {
-                              _pinX = 0.48;
-                              _pinY = 0.36;
-                              _activeTitle = 'Jubilee Drive, Legon Campus';
-                              _addressController.text = _activeTitle;
+                              _pinX = defaultPlace.mapX;
+                              _pinY = defaultPlace.mapY;
+                              _addressController.text =
+                                  '${defaultPlace.title}, ${defaultPlace.subtitle}';
                             });
                           },
                           child: Container(
@@ -608,11 +566,20 @@ class _PinGridAdjustScreenState extends ConsumerState<PinGridAdjustScreen> {
                     ),
                     onPressed: () {
                       final finalText = _addressController.text.trim().isEmpty
-                          ? 'Jubilee Drive, Legon Campus'
+                          ? '${accraPlaces.first.title}, ${accraPlaces.first.subtitle}'
                           : _addressController.text.trim();
+                      ref.read(locationProvider.notifier).setLocation(
+                            finalText,
+                            pinX: _pinX,
+                            pinY: _pinY,
+                          );
                       ref
-                          .read(locationProvider.notifier)
-                          .setLocation(finalText);
+                          .read(shoppingHabitsProvider.notifier)
+                          .setLastDeliveryZone(
+                            label: finalText,
+                            pinX: _pinX,
+                            pinY: _pinY,
+                          );
                       // Ferme la grille ET la liste d'adresses pour revenir à l'accueil
                       Navigator.of(context)
                         ..pop()
